@@ -1,50 +1,71 @@
 from langchain_openai import ChatOpenAI
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import StrOutputParser
+from langchain.prompts import PromptTemplate
+from langchain.chains import LLMChain, SequentialChain
 
 # Inicializa o modelo LLM
 llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
-# Parser para converter a saída em string
-parser = StrOutputParser()
-
 # =============================================================================
-# AGENTE 1: Corretor de Ortografia
+# CHAIN 1: Corretor de Ortografia
 # =============================================================================
-prompt_ortografia = ChatPromptTemplate.from_messages([
-    ("system", """Você é um especialista em correção ortográfica de textos em português.
+prompt_ortografia = PromptTemplate(
+    input_variables=["texto"],
+    template="""Você é um especialista em correção ortográfica de textos em português.
 Sua única tarefa é corrigir erros de ortografia no texto fornecido.
 - Corrija palavras escritas incorretamente
 - Corrija acentuação incorreta ou faltante
 - Não altere a gramática, pontuação ou estrutura das frases
-- Retorne apenas o texto corrigido, sem explicações adicionais"""),
-    ("human", "{texto}")
-])
+- Retorne apenas o texto corrigido, sem explicações adicionais
 
-agente_ortografia = prompt_ortografia | llm | parser
+Texto: {texto}
+
+Texto corrigido:"""
+)
+
+chain_ortografia = LLMChain(
+    llm=llm,
+    prompt=prompt_ortografia,
+    output_key="texto_ortografia_corrigida"
+)
 
 # =============================================================================
-# AGENTE 2: Corretor de Gramática
+# CHAIN 2: Corretor de Gramática
 # =============================================================================
-prompt_gramatica = ChatPromptTemplate.from_messages([
-    ("system", """Você é um especialista em correção gramatical de textos em português.
+prompt_gramatica = PromptTemplate(
+    input_variables=["texto_ortografia_corrigida"],
+    template="""Você é um especialista em correção gramatical de textos em português.
 Sua única tarefa é corrigir erros gramaticais no texto fornecido.
 - Corrija concordância verbal e nominal
 - Corrija regência verbal e nominal
 - Corrija pontuação incorreta ou faltante
 - Corrija estrutura das frases quando necessário
-- Retorne apenas o texto corrigido, sem explicações adicionais"""),
-    ("human", "{texto}")
-])
+- Retorne apenas o texto corrigido, sem explicações adicionais
 
-agente_gramatica = prompt_gramatica | llm | parser
+Texto: {texto_ortografia_corrigida}
+
+Texto corrigido:"""
+)
+
+chain_gramatica = LLMChain(
+    llm=llm,
+    prompt=prompt_gramatica,
+    output_key="texto_final"
+)
 
 # =============================================================================
-# CADEIA ENCADEADA: Ortografia -> Gramática
+# SEQUENTIAL CHAIN: Ortografia -> Gramática
 # =============================================================================
-def corrigir_texto(texto: str) -> dict:
+cadeia_correcao = SequentialChain(
+    chains=[chain_ortografia, chain_gramatica],
+    input_variables=["texto"],
+    output_variables=["texto_final"],
+    verbose=False
+)
+
+
+def corrigir_texto(texto: str) -> str:
     """
-    Executa os dois agentes em sequência:
+    Executa as duas chains em sequência usando SequentialChain:
     1. Primeiro corrige a ortografia
     2. Depois corrige a gramática
     
@@ -52,20 +73,11 @@ def corrigir_texto(texto: str) -> dict:
         texto: Texto com possíveis erros de ortografia e gramática
         
     Returns:
-        Dicionário com o texto original, texto após correção ortográfica
-        e texto final após correção gramatical
+        Texto final corrigido
     """
-    # Etapa 1: Correção ortográfica
-    texto_ortografia_corrigida = agente_ortografia.invoke({"texto": texto})
+    resultado = cadeia_correcao.invoke({"texto": texto})
     
-    # Etapa 2: Correção gramatical (recebe o texto já corrigido ortograficamente)
-    texto_gramatica_corrigida = agente_gramatica.invoke({"texto": texto_ortografia_corrigida})
-    
-    return {
-        "texto_original": texto,
-        "apos_ortografia": texto_ortografia_corrigida,
-        "texto_final": texto_gramatica_corrigida
-    }
+    return resultado["texto_final"]
 
 
 # =============================================================================
